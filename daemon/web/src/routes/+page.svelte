@@ -28,6 +28,7 @@
     import NoDiagMessagesAlert from '$lib/components/NoDiagMessagesAlert.svelte';
     import ThemeToggle from '$lib/components/ThemeToggle.svelte';
     import BulkActions from '$lib/components/BulkActions.svelte';
+    import BrowserGps from '$lib/components/BrowserGps.svelte';
 
     let manager: AnalysisManager = new AnalysisManager();
     let loaded = $state(false);
@@ -261,6 +262,7 @@
     <ClockDriftAlert />
     <NoDiagMessagesAlert entry={current_entry} />
     <UpdateNotice status={update_status} />
+    <BrowserGps {gps_mode} />
     {#if loaded}
         <div class="flex flex-col lg:flex-row gap-4">
             {#if current_entry}

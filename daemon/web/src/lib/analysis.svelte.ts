@@ -9,6 +9,9 @@ export type AnalysisReport = {
 
 export type ReportStatistics = {
     num_warnings: number;
+    num_low_warnings: number;
+    num_medium_warnings: number;
+    num_high_warnings: number;
     num_informational_logs: number;
     num_skipped_packets: number;
 };
@@ -98,6 +101,9 @@ function get_rows(row_jsons: any[]): AnalysisRow[] {
 
 function get_report_stats(rows: AnalysisRow[]): ReportStatistics {
     let num_warnings = 0;
+    let num_low_warnings = 0;
+    let num_medium_warnings = 0;
+    let num_high_warnings = 0;
     let num_informational_logs = 0;
     let num_skipped_packets = 0;
     for (const row of rows) {
@@ -110,6 +116,13 @@ function get_report_stats(rows: AnalysisRow[]): ReportStatistics {
                         num_informational_logs++;
                     } else {
                         num_warnings++;
+                        if (event.event_type === 'Low') {
+                            num_low_warnings++;
+                        } else if (event.event_type === 'Medium') {
+                            num_medium_warnings++;
+                        } else if (event.event_type === 'High') {
+                            num_high_warnings++;
+                        }
                     }
                 }
             }
@@ -117,6 +130,9 @@ function get_report_stats(rows: AnalysisRow[]): ReportStatistics {
     }
     return {
         num_warnings,
+        num_low_warnings,
+        num_medium_warnings,
+        num_high_warnings,
         num_informational_logs,
         num_skipped_packets,
     };

@@ -77,6 +77,9 @@ describe('analysis report parsing', () => {
             throw 'wrong row type';
         }
         expect(report.statistics.num_warnings).toEqual(2);
+        expect(report.statistics.num_low_warnings).toEqual(2);
+        expect(report.statistics.num_medium_warnings).toEqual(0);
+        expect(report.statistics.num_high_warnings).toEqual(0);
         expect(report.statistics.num_skipped_packets).toEqual(1);
     });
 });

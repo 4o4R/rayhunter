@@ -63,6 +63,9 @@ export interface Config {
     analyzers: AnalyzerConfig;
     min_space_to_start_recording_mb: number;
     min_space_to_continue_recording_mb: number;
+    max_recordings: number | null;
+    keep_recordings_with_warnings: boolean;
+    enable_diag_http_tap: boolean;
     wifi_ssid: string | null;
     wifi_password: string | null;
     wifi_security: 'wpa_psk' | 'sae' | null;
@@ -219,4 +222,19 @@ export async function get_gps(): Promise<GpsData | null> {
         return response.json();
     }
     throw new Error(await response.text());
+}
+
+export async function post_gps(latitude: number, longitude: number): Promise<void> {
+    await req('POST', '/api/gps', { latitude, longitude });
+}
+
+export async function set_recording_metadata(
+    name: string,
+    display_name: string | null,
+    notes: string | null
+): Promise<void> {
+    await req('POST', `/api/recording-metadata/${encodeURIComponent(name)}`, {
+        display_name,
+        notes,
+    });
 }

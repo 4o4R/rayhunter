@@ -673,6 +673,39 @@
                     {/if}
                 </div>
 
+                <div class="border-t border-gray-200 dark:border-gray-700 pt-4 mt-6 space-y-3">
+                    <h3 class="text-lg font-semibold text-gray-800 dark:text-gray-200 mb-4">
+                        Recording Retention &amp; Advanced
+                    </h3>
+                    <FormField
+                        id="max_recordings"
+                        label="Max Finished Recordings"
+                        help="Automatically delete the oldest finished recordings when this limit is exceeded. Leave blank for unlimited."
+                    >
+                        <input
+                            id="max_recordings"
+                            type="number"
+                            min="1"
+                            step="1"
+                            bind:value={config.max_recordings}
+                            placeholder="Unlimited"
+                            class="form-control w-full"
+                        />
+                    </FormField>
+                    <CheckboxField
+                        id="keep_recordings_with_warnings"
+                        label="Preserve recordings with warnings"
+                        help="When auto-pruning old recordings, skip any recording that has Low, Medium, or High warnings."
+                        bind:checked={config.keep_recordings_with_warnings}
+                    />
+                    <CheckboxField
+                        id="enable_diag_http_tap"
+                        label="Enable raw /dev/diag HTTP tap"
+                        help="Opt-in: expose raw HDLC diag bytes at GET /api/diag-tap for external tools."
+                        bind:checked={config.enable_diag_http_tap}
+                    />
+                </div>
+
                 <div class="flex gap-2 pt-4">
                     <button
                         type="submit"

@@ -77,10 +77,12 @@
                                 : selected.delete(entry.name)}
                         class="h-4 w-4 text-rayhunter-blue focus:ring-rayhunter-blue border-gray-300 dark:border-gray-600 rounded-sm"
                     />
-                    ID: {entry.name}
+                    {entry.display_name ? `${entry.display_name} (${entry.name})` : `ID: ${entry.name}`}
                 </label>
             {:else}
-                <span class="font-bold">ID: {entry.name}</span>
+                <span class="font-bold">
+                    {entry.display_name ? `${entry.display_name} (${entry.name})` : `ID: ${entry.name}`}
+                </span>
             {/if}
             {#if !current}
                 <span class=""

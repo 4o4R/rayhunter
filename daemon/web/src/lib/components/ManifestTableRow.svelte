@@ -56,7 +56,19 @@
             />
         {/if}
     </td>
-    <td class="p-2">{entry.name}</td>
+    <td class="p-2">
+        {#if entry.display_name}
+            <div class="font-medium">{entry.display_name}</div>
+            <div class="text-xs text-gray-500 dark:text-gray-400">{entry.name}</div>
+        {:else}
+            {entry.name}
+        {/if}
+        {#if entry.notes}
+            <div class="text-xs text-gray-600 dark:text-gray-400 truncate max-w-xs" title={entry.notes}>
+                {entry.notes}
+            </div>
+        {/if}
+    </td>
     <td class="p-2">{date_formatter.format(entry.start_time)}</td>
     <td class="p-2"
         >{(entry.last_message_time && date_formatter.format(entry.last_message_time)) || 'N/A'}</td

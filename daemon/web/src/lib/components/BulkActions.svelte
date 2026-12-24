@@ -28,6 +28,28 @@
     let to_download = $derived(downloadable(entries, selected));
     let num_empty = $derived(selected_entries.length - to_download.length);
     let progress: { done: number; total: number } | undefined = $state(undefined);
+    let reanalyzing = $state(false);
+
+    async function reanalyze_selected() {
+        const targets = selected_entries;
+        if (targets.length === 0) return;
+        reanalyzing = true;
+        const failed: string[] = [];
+        for (const entry of targets) {
+            try {
+                await req('POST', entry.get_reanalyze_url());
+            } catch (err) {
+                failed.push(`${entry.name}: ${err instanceof Error ? err.message : String(err)}`);
+            }
+        }
+        reanalyzing = false;
+        if (failed.length > 0) {
+            add_error(
+                new Error(failed.join('\n')),
+                `Unable to queue re-analysis for ${failed.length} of ${plural(targets.length, 'selected recording')}`
+            );
+        }
+    }
 
     function plural(n: number, noun: string): string {
         return `${n} ${noun}${n === 1 ? '' : 's'}`;
@@ -106,6 +128,18 @@
                         />
                     </div>
                 {/if}
+                <button
+                    class="shrink-0 whitespace-nowrap bg-blue-500 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold py-2 px-2 sm:px-4 rounded-md flex flex-row items-center gap-1"
+                    disabled={progress !== undefined || reanalyzing}
+                    onclick={reanalyze_selected}
+                >
+                    {#if reanalyzing}
+                        <span>Queuing...</span>
+                        <Spinner class="w-4 h-4 text-white" />
+                    {:else}
+                        <span>Re-analyze selected</span>
+                    {/if}
+                </button>
                 <button
                     class="shrink-0 whitespace-nowrap bg-red-500 hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold py-2 px-2 sm:px-4 rounded-md flex flex-row items-center gap-1"
                     disabled={progress !== undefined}

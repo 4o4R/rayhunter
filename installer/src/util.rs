@@ -100,11 +100,11 @@ pub async fn telnet_send_file(
     let transfer_timeout =
         Duration::from_secs(30 + (payload.len() as u64 / (1024 * 1024)).max(1) * 2);
     let nc_output = {
-        let filename = filename.to_owned();
+        let remote_filename = filename.to_owned();
         let handle = tokio::spawn(async move {
             telnet_send_command_with_output(
                 addr,
-                &format!("nc -l -p 8081 2>&1 >{filename}.tmp"),
+                &format!("nc -l -p 8081 2>&1 >{remote_filename}.tmp"),
                 wait_for_prompt,
                 transfer_timeout,
             )
@@ -155,6 +155,13 @@ pub async fn telnet_send_file(
             .context("background nc writer failed")?
             .context("background nc writer failed")?;
 
+        if nc_output.to_lowercase().contains("no space left on device") {
+            bail!(
+                "Device filesystem is full while writing {filename} (needed {} bytes). Free up space on the device (for example, delete old recordings) and try again.",
+                payload.len()
+            );
+        }
+
         if let Err(e) = send_result {
             bail!(
                 "Failed to send data to nc: {e}. nc output: '{}'",
@@ -166,20 +173,38 @@ pub async fn telnet_send_file(
     };
 
     let checksum = md5::compute(payload);
-    telnet_send_command(
+    if let Err(err) = telnet_send_command(
         addr,
         &format!("md5sum {filename}.tmp"),
         &format!("{checksum:x}  {filename}.tmp"),
         wait_for_prompt,
     )
     .await
-    .with_context(|| {
-        format!(
-            "File transfer failed. nc command output: '{}'. Expected checksum: {:x}",
-            nc_output.trim(),
-            checksum
+    {
+        let df_info = telnet_send_command_with_output(
+            addr,
+            &format!("df -h $(dirname {filename}) 2>&1 || df -h 2>&1"),
+            wait_for_prompt,
+            Duration::from_secs(5),
         )
-    })?;
+        .await
+        .unwrap_or_default();
+        let full_hint = if df_info.contains("100%")
+            || nc_output.to_lowercase().contains("no space left on device")
+        {
+            " The device filesystem appears to be full — delete old recordings or free space and retry."
+        } else {
+            ""
+        };
+        return Err(err).with_context(|| {
+            format!(
+                "File transfer failed.{full_hint} nc output: '{}'. Expected checksum: {:x}. Disk status: {}",
+                nc_output.trim(),
+                checksum,
+                df_info.trim()
+            )
+        });
+    }
 
     telnet_send_command(
         addr,

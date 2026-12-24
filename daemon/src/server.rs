@@ -52,6 +52,66 @@ pub struct ServerState {
     pub wifi_scan_lock: tokio::sync::Mutex<()>,
     pub gps_state: Arc<RwLock<Option<GpsData>>>,
     pub update_status_lock: Arc<RwLock<UpdateStatus>>,
+    pub diag_tap_tx: tokio::sync::broadcast::Sender<Vec<u8>>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[cfg_attr(feature = "apidocs", derive(utoipa::ToSchema))]
+pub struct RecordingMetadataUpdate {
+    pub display_name: Option<String>,
+    pub notes: Option<String>,
+}
+
+/// Update user-defined display name and notes for a recording
+pub async fn set_recording_metadata(
+    State(state): State<Arc<ServerState>>,
+    Path(name): Path<String>,
+    Json(payload): Json<RecordingMetadataUpdate>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    let mut store = state.qmdl_store_lock.write().await;
+    store
+        .update_entry_metadata(&name, payload.display_name, payload.notes)
+        .await
+        .map_err(|e| match e {
+            crate::qmdl_store::RecordingStoreError::NoSuchEntryError => {
+                (StatusCode::NOT_FOUND, format!("recording {name} not found"))
+            }
+            other => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("failed to update recording metadata: {other}"),
+            ),
+        })?;
+    Ok(StatusCode::OK)
+}
+
+/// Opt-in HTTP tap streaming raw /dev/diag HDLC bytes when `enable_diag_http_tap` is enabled
+pub async fn get_diag_tap(
+    State(state): State<Arc<ServerState>>,
+) -> Result<Response, (StatusCode, String)> {
+    if !state.config.enable_diag_http_tap {
+        return Err((
+            StatusCode::FORBIDDEN,
+            "Diag HTTP tap is disabled. Set enable_diag_http_tap = true in config to enable."
+                .to_string(),
+        ));
+    }
+
+    let rx = state.diag_tap_tx.subscribe();
+    let stream = futures::stream::unfold(rx, |mut rx| async move {
+        loop {
+            match rx.recv().await {
+                Ok(chunk) => return Some((Ok::<Vec<u8>, std::io::Error>(chunk), rx)),
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => {
+                    warn!("diag-tap subscriber lagged by {n} chunks");
+                    continue;
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => return None,
+            }
+        }
+    });
+
+    let headers = [(CONTENT_TYPE, "application/octet-stream")];
+    Ok((headers, Body::from_stream(stream)).into_response())
 }
 
 #[cfg_attr(feature = "apidocs", utoipa::path(
@@ -785,6 +845,7 @@ mod tests {
             wifi_scan_lock: tokio::sync::Mutex::new(()),
             gps_state: Arc::new(RwLock::new(None)),
             update_status_lock: Arc::new(RwLock::new(UpdateStatus::default())),
+            diag_tap_tx: tokio::sync::broadcast::channel(16).0,
         })
     }
 

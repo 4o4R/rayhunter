@@ -65,6 +65,8 @@ pub struct DiagTask {
     notification_channel: tokio::sync::mpsc::Sender<Notification>,
     min_space_to_start_mb: u64,
     min_space_to_continue_mb: u64,
+    max_recordings: Option<usize>,
+    keep_recordings_with_warnings: bool,
     gps_mode: GpsMode,
     gps_fixed_coords: Option<(f64, f64)>,
     state: DiagState,
@@ -118,6 +120,8 @@ impl DiagTask {
         notification_channel: tokio::sync::mpsc::Sender<Notification>,
         min_space_to_start_mb: u64,
         min_space_to_continue_mb: u64,
+        max_recordings: Option<usize>,
+        keep_recordings_with_warnings: bool,
         gps_mode: GpsMode,
         gps_fixed_coords: Option<(f64, f64)>,
     ) -> Self {
@@ -129,6 +133,8 @@ impl DiagTask {
             notification_channel,
             min_space_to_start_mb,
             min_space_to_continue_mb,
+            max_recordings,
+            keep_recordings_with_warnings,
             gps_mode,
             gps_fixed_coords,
             state: DiagState::Stopped,
@@ -163,6 +169,19 @@ impl DiagTask {
         }
 
         let (qmdl_gz_file, analysis_file) = qmdl_store.new_entry(self.gps_mode).await?;
+
+        if let Some(max_recordings) = self.max_recordings {
+            match qmdl_store
+                .enforce_retention(max_recordings, self.keep_recordings_with_warnings)
+                .await
+            {
+                Ok(pruned) if pruned > 0 => {
+                    info!("Retention policy pruned {pruned} old recording(s)");
+                }
+                Ok(_) => {}
+                Err(e) => warn!("Failed to enforce recording retention: {e}"),
+            }
+        }
 
         // For fixed-mode sessions, write the configured coordinates to the storage
         // immediately so the per-session GPS is stored durably and isn't affected
@@ -473,8 +492,11 @@ pub fn run_diag_read_thread(
     notification_channel: tokio::sync::mpsc::Sender<Notification>,
     min_space_to_start_mb: u64,
     min_space_to_continue_mb: u64,
+    max_recordings: Option<usize>,
+    keep_recordings_with_warnings: bool,
     gps_mode: GpsMode,
     gps_fixed_coords: Option<(f64, f64)>,
+    diag_tap_tx: tokio::sync::broadcast::Sender<Vec<u8>>,
 ) {
     task_tracker.spawn(async move {
         info!("Using configuration for device: {0:?}", device);
@@ -492,6 +514,8 @@ pub fn run_diag_read_thread(
             notification_channel,
             min_space_to_start_mb,
             min_space_to_continue_mb,
+            max_recordings,
+            keep_recordings_with_warnings,
             gps_mode,
             gps_fixed_coords,
         );
@@ -545,6 +569,16 @@ pub fn run_diag_read_thread(
                 maybe_container = diag_stream.next() => {
                     match maybe_container.unwrap() {
                         Ok(container) => {
+                            if diag_tap_tx.receiver_count() > 0 {
+                                let total_len: usize = container.messages.iter().map(|m| m.data.len()).sum();
+                                let mut raw = Vec::with_capacity(total_len);
+                                for msg in &container.messages {
+                                    raw.extend_from_slice(&msg.data);
+                                }
+                                if !raw.is_empty() {
+                                    let _ = diag_tap_tx.send(raw);
+                                }
+                            }
                             let mut qmdl_store = qmdl_store_lock.write().await;
                             diag_task.process_container(qmdl_store.deref_mut(), container).await
                         },

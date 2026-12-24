@@ -28,9 +28,9 @@ use crate::notifications::{NotificationService, run_notification_worker};
 use crate::pcap::get_pcap;
 use crate::qmdl_store::RecordingStore;
 use crate::server::{
-    ServerState, debug_set_display_state, get_analyzers, get_config, get_qmdl, get_time,
-    get_wifi_status, get_zip, get_zip_recordings, scan_wifi, serve_static, set_config,
-    set_time_offset, test_notification,
+    ServerState, debug_set_display_state, get_analyzers, get_config, get_diag_tap, get_qmdl,
+    get_time, get_wifi_status, get_zip, get_zip_recordings, scan_wifi, serve_static, set_config,
+    set_recording_metadata, set_time_offset, test_notification,
 };
 use crate::stats::{get_qmdl_manifest, get_system_stats, get_update_status};
 use crate::update::{UpdateStatus, run_update_check_worker};
@@ -75,6 +75,8 @@ fn get_router() -> AppRouter {
         .route("/api/stop-recording", post(stop_recording))
         .route("/api/delete-recording/{name}", post(delete_recording))
         .route("/api/delete-all-recordings", post(delete_all_recordings))
+        .route("/api/recording-metadata/{name}", post(set_recording_metadata))
+        .route("/api/diag-tap", get(get_diag_tap))
         .route("/api/analysis-report/{name}", get(get_analysis_report))
         .route("/api/analysis", get(get_analysis_status))
         .route("/api/analysis/{name}", post(start_analysis))
@@ -225,6 +227,7 @@ async fn run_with_config(
 
     let notification_service = NotificationService::new(config.ntfy_url.clone());
     let update_status_lock = Arc::new(RwLock::new(UpdateStatus::default()));
+    let (diag_tap_tx, _diag_tap_rx) = tokio::sync::broadcast::channel::<Vec<u8>>(256);
 
     if !config.debug_mode {
         info!("Starting Diag Thread");
@@ -244,8 +247,11 @@ async fn run_with_config(
             notification_service.new_handler(),
             config.min_space_to_start_recording_mb,
             config.min_space_to_continue_recording_mb,
+            config.max_recordings,
+            config.keep_recordings_with_warnings,
             config.gps_mode,
             gps_fixed_coords,
+            diag_tap_tx.clone(),
         );
         info!("Starting UI");
 
@@ -360,6 +366,7 @@ async fn run_with_config(
         wifi_scan_lock: tokio::sync::Mutex::new(()),
         gps_state: Arc::new(tokio::sync::RwLock::new(initial_gps)),
         update_status_lock: update_status_lock.clone(),
+        diag_tap_tx,
     });
     run_server(&task_tracker, state, shutdown_token.clone()).await;
 

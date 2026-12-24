@@ -15,6 +15,8 @@ interface JsonManifestEntry {
     stop_reason: string | null;
     upload_time: string | null;
     gps_mode: GpsMode | null;
+    display_name?: string | null;
+    notes?: string | null;
 }
 
 export class Manifest {
@@ -64,6 +66,8 @@ export class ManifestEntry {
     public stop_reason: string | undefined = $state(undefined);
     public upload_time: Date | undefined = $state(undefined);
     public gps_mode: GpsMode | undefined = $state(undefined);
+    public display_name: string | undefined = $state(undefined);
+    public notes: string | undefined = $state(undefined);
 
     constructor(json: JsonManifestEntry) {
         this.name = json.name;
@@ -80,6 +84,12 @@ export class ManifestEntry {
         }
         if (json.gps_mode !== null) {
             this.gps_mode = json.gps_mode;
+        }
+        if (json.display_name) {
+            this.display_name = json.display_name;
+        }
+        if (json.notes) {
+            this.notes = json.notes;
         }
     }
 

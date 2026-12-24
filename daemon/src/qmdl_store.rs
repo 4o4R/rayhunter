@@ -125,6 +125,12 @@ pub struct ManifestEntry {
     pub gps_mode: Option<GpsMode>,
     #[serde(default)]
     pub compressed: bool,
+    /// Optional user-defined display name for the recording
+    #[serde(default)]
+    pub display_name: Option<String>,
+    /// Optional user-defined notes for the recording
+    #[serde(default)]
+    pub notes: Option<String>,
 }
 
 impl ManifestEntry {
@@ -143,6 +149,8 @@ impl ManifestEntry {
             upload_time: None,
             gps_mode: Some(gps_mode),
             compressed: true,
+            display_name: None,
+            notes: None,
         }
     }
 
@@ -272,6 +280,8 @@ impl RecordingStore {
                 stop_reason: None,
                 upload_time: None,
                 gps_mode: None,
+                display_name: None,
+                notes: None,
             });
         }
 
@@ -493,6 +503,80 @@ impl RecordingStore {
         }
     }
 
+    pub async fn update_entry_metadata(
+        &mut self,
+        name: &str,
+        display_name: Option<String>,
+        notes: Option<String>,
+    ) -> Result<(), RecordingStoreError> {
+        let entry_index = self
+            .manifest
+            .entries
+            .iter()
+            .position(|entry| entry.name == name)
+            .ok_or(RecordingStoreError::NoSuchEntryError)?;
+        self.manifest.entries[entry_index].display_name = display_name
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        self.manifest.entries[entry_index].notes = notes
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        self.write_manifest().await?;
+        Ok(())
+    }
+
+    /// Prune oldest finished recordings when total finished entries exceed `max_recordings`.
+    /// When `keep_with_warnings` is true, entries whose analysis NDJSON contains Low/Medium/High
+    /// events are preserved.
+    pub async fn enforce_retention(
+        &mut self,
+        max_recordings: usize,
+        keep_with_warnings: bool,
+    ) -> Result<usize, RecordingStoreError> {
+        let mut deleted = 0;
+        loop {
+            let finished_count = self
+                .manifest
+                .entries
+                .iter()
+                .enumerate()
+                .filter(|(idx, _)| self.current_entry != Some(*idx))
+                .count();
+            if finished_count <= max_recordings {
+                break;
+            }
+
+            let mut candidate: Option<String> = None;
+            for (idx, entry) in self.manifest.entries.iter().enumerate() {
+                if self.current_entry == Some(idx) {
+                    continue;
+                }
+                if keep_with_warnings {
+                    let analysis_path = entry.get_filepath(FileKind::Analysis, &self.path);
+                    if let Ok(contents) = fs::read_to_string(&analysis_path).await
+                        && (contents.contains("\"event_type\":\"High\"")
+                            || contents.contains("\"event_type\":\"Medium\"")
+                            || contents.contains("\"event_type\":\"Low\"")
+                            || contents.contains("\"event_type\": \"High\"")
+                            || contents.contains("\"event_type\": \"Medium\"")
+                            || contents.contains("\"event_type\": \"Low\""))
+                    {
+                        continue;
+                    }
+                }
+                candidate = Some(entry.name.clone());
+                break;
+            }
+
+            let Some(name) = candidate else {
+                break;
+            };
+            self.delete_entry(&name).await?;
+            deleted += 1;
+        }
+        Ok(deleted)
+    }
+
     pub async fn delete_entry(&mut self, name: &str) -> Result<(), RecordingStoreError> {
         let entry_to_delete_idx = self
             .manifest
@@ -504,10 +588,10 @@ impl RecordingStore {
             Some(current_entry) if current_entry == entry_to_delete_idx => {
                 self.close_current_entry().await?;
             }
-            Some(current_entry) => {
+            Some(current_entry) if entry_to_delete_idx < current_entry => {
                 self.current_entry = Some(current_entry - 1);
             }
-            None => {}
+            _ => {}
         };
         let entry_to_delete = self.manifest.entries.remove(entry_to_delete_idx);
         self.write_manifest().await?;
